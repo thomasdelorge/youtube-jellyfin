@@ -46,6 +46,23 @@ public static class ControllerAuthHelper
     }
 
     /// <summary>
+    /// Returns the normalized ID of the user a request acts on: the caller, or any requested user for an administrator.
+    /// Returns null when a non-administrator asks for another user.
+    /// </summary>
+    public static string? ResolveTargetUserId(CallerIdentity caller, string? requestedUserOrId)
+    {
+        if (!IsOwnerOrAdmin(caller, requestedUserOrId))
+        {
+            return null;
+        }
+
+        var id = caller.IsAdmin && !string.IsNullOrWhiteSpace(requestedUserOrId)
+            ? requestedUserOrId
+            : (caller.UserId != Guid.Empty ? caller.UserId.ToString("N") : caller.Username);
+        return PluginConfiguration.NormalizeId(id).ToLowerInvariant();
+    }
+
+    /// <summary>
     /// Returns true if the caller is an administrator or owns the requested target user identifier.
     /// </summary>
     public static bool IsOwnerOrAdmin(CallerIdentity caller, string? requestedUserOrId)

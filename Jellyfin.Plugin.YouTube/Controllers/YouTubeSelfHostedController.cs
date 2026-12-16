@@ -1,9 +1,11 @@
 using Jellyfin.Plugin.YouTube.Api;
 using Jellyfin.Plugin.YouTube.Configuration;
 using Jellyfin.Plugin.YouTube.Data;
+using Jellyfin.Plugin.YouTube.Helpers;
 using Jellyfin.Plugin.YouTube.Models;
 using Jellyfin.Plugin.YouTube.Services;
 using Jellyfin.Plugin.YouTube.Virtual;
+using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -15,6 +17,7 @@ namespace Jellyfin.Plugin.YouTube.Controllers;
 /// Likes, History, Universal Link Opener, Up Next, and Google Import).
 /// </summary>
 [ApiController]
+[Authorize]
 [Route("api/youtubePlugin")]
 public sealed class YouTubeSelfHostedController : ControllerBase
 {
@@ -23,29 +26,31 @@ public sealed class YouTubeSelfHostedController : ControllerBase
     private readonly YouTubeRecommendationService _recommendations;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly IUserManager _userManager;
 
     public YouTubeSelfHostedController(
         IYouTubeUserDataStore store,
         YouTubeVirtualStore virtualStore,
         YouTubeRecommendationService recommendations,
         IHttpClientFactory httpClientFactory,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        IUserManager userManager)
     {
         _store = store;
         _virtualStore = virtualStore;
         _recommendations = recommendations;
         _httpClientFactory = httpClientFactory;
         _loggerFactory = loggerFactory;
+        _userManager = userManager;
     }
 
     private YouTubeApiClient CreateClient() =>
         new(_httpClientFactory.CreateClient("YouTube"), _loggerFactory.CreateLogger<YouTubeApiClient>());
 
     [HttpGet("selfhosted/status")]
-    [AllowAnonymous]
     public async Task<ActionResult> GetSelfHostedStatus([FromQuery] string? userId = null, CancellationToken ct = default)
     {
-        var uid = NormUser(userId);
+        if (TargetUser(userId) is not { } uid) return Forbid();
         var subs = await _store.GetSubscriptionsAsync(uid, ct).ConfigureAwait(false);
         var pls = await _store.GetPlaylistsAsync(uid, ct).ConfigureAwait(false);
         var likes = await _store.GetLikedVideosAsync(uid, 50, ct).ConfigureAwait(false);
@@ -53,7 +58,6 @@ public sealed class YouTubeSelfHostedController : ControllerBase
     }
 
     [HttpGet("open")]
-    [AllowAnonymous]
     public async Task<ActionResult> OpenUrl([FromQuery] string url, [FromQuery] bool redirect = false, CancellationToken ct = default)
     {
         var parsed = YouTubeLinkResolver.Parse(url);
@@ -113,7 +117,6 @@ public sealed class YouTubeSelfHostedController : ControllerBase
     }
 
     [HttpGet("search/all")]
-    [AllowAnonymous]
     public async Task<ActionResult> SearchAll([FromQuery] string q, [FromQuery] int maxResults = 20, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(q))
@@ -127,10 +130,9 @@ public sealed class YouTubeSelfHostedController : ControllerBase
     }
 
     [HttpGet("feed/{tab}")]
-    [AllowAnonymous]
     public async Task<ActionResult> GetFeed([FromRoute] string tab, [FromQuery] string? userId = null, CancellationToken ct = default)
     {
-        var uid = NormUser(userId);
+        if (TargetUser(userId) is not { } uid) return Forbid();
         List<YouTubeVideoItem> items = tab.ToLowerInvariant() switch
         {
             "home" => await _recommendations.GetTasteHomeFeedAsync(uid, 30, ct).ConfigureAwait(false),
@@ -154,75 +156,75 @@ public sealed class YouTubeSelfHostedController : ControllerBase
     }
 
     [HttpGet("subscriptions")]
-    [AllowAnonymous]
     public async Task<ActionResult> GetSubscriptions([FromQuery] string? userId = null, CancellationToken ct = default) =>
-        Ok(new { subscriptions = await _store.GetSubscriptionsAsync(NormUser(userId), ct).ConfigureAwait(false) });
+        TargetUser(userId) is { } uid
+            ? Ok(new { subscriptions = await _store.GetSubscriptionsAsync(uid, ct).ConfigureAwait(false) })
+            : Forbid();
 
     [HttpPost("subscriptions/{channelId}")]
-    [AllowAnonymous]
     public async Task<ActionResult> Subscribe([FromRoute] string channelId, [FromQuery] string? title = null, [FromQuery] string? userId = null, CancellationToken ct = default)
     {
-        await _store.SubscribeAsync(NormUser(userId), new YouTubeChannelItem { ChannelId = channelId, Title = title ?? channelId }, ct).ConfigureAwait(false);
+        if (TargetUser(userId) is not { } uid) return Forbid();
+        await _store.SubscribeAsync(uid, new YouTubeChannelItem { ChannelId = channelId, Title = title ?? channelId }, ct).ConfigureAwait(false);
         return Ok(new { subscribed = true, channelId });
     }
 
     [HttpDelete("subscriptions/{channelId}")]
-    [AllowAnonymous]
     public async Task<ActionResult> Unsubscribe([FromRoute] string channelId, [FromQuery] string? userId = null, CancellationToken ct = default)
     {
-        await _store.UnsubscribeAsync(NormUser(userId), channelId, ct).ConfigureAwait(false);
+        if (TargetUser(userId) is not { } uid) return Forbid();
+        await _store.UnsubscribeAsync(uid, channelId, ct).ConfigureAwait(false);
         return Ok(new { subscribed = false, channelId });
     }
 
     [HttpGet("playlists")]
-    [AllowAnonymous]
     public async Task<ActionResult> GetPlaylists([FromQuery] string? userId = null, CancellationToken ct = default) =>
-        Ok(new { playlists = await _store.GetPlaylistsAsync(NormUser(userId), ct).ConfigureAwait(false) });
+        TargetUser(userId) is { } uid
+            ? Ok(new { playlists = await _store.GetPlaylistsAsync(uid, ct).ConfigureAwait(false) })
+            : Forbid();
 
     [HttpPost("playlists")]
-    [AllowAnonymous]
     public async Task<ActionResult> CreatePlaylist([FromQuery] string title, [FromQuery] string? userId = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(title)) return BadRequest(new { error = "Missing title" });
-        var pl = await _store.CreatePlaylistAsync(NormUser(userId), title.Trim(), cancellationToken: ct).ConfigureAwait(false);
+        if (TargetUser(userId) is not { } uid) return Forbid();
+        var pl = await _store.CreatePlaylistAsync(uid, title.Trim(), cancellationToken: ct).ConfigureAwait(false);
         return Ok(pl);
     }
 
     [HttpPost("playlists/{playlistId}/items/{videoId}")]
-    [AllowAnonymous]
     public async Task<ActionResult> AddToPlaylist([FromRoute] string playlistId, [FromRoute] string videoId, [FromQuery] string? title = null, [FromQuery] string? channelTitle = null, [FromQuery] string? userId = null, CancellationToken ct = default)
     {
-        await _store.AddToPlaylistAsync(NormUser(userId), playlistId, new YouTubeVideoItem { VideoId = videoId, Title = title ?? videoId, ChannelTitle = channelTitle ?? string.Empty }, ct).ConfigureAwait(false);
+        if (TargetUser(userId) is not { } uid) return Forbid();
+        await _store.AddToPlaylistAsync(uid, playlistId, new YouTubeVideoItem { VideoId = videoId, Title = title ?? videoId, ChannelTitle = channelTitle ?? string.Empty }, ct).ConfigureAwait(false);
         return Ok(new { added = true, playlistId, videoId });
     }
 
     [HttpDelete("playlists/{playlistId}/items/{videoId}")]
-    [AllowAnonymous]
     public async Task<ActionResult> RemoveFromPlaylist([FromRoute] string playlistId, [FromRoute] string videoId, [FromQuery] string? userId = null, CancellationToken ct = default)
     {
-        await _store.RemoveFromPlaylistAsync(NormUser(userId), playlistId, videoId, ct).ConfigureAwait(false);
+        if (TargetUser(userId) is not { } uid) return Forbid();
+        await _store.RemoveFromPlaylistAsync(uid, playlistId, videoId, ct).ConfigureAwait(false);
         return Ok(new { removed = true, playlistId, videoId });
     }
 
     [HttpPost("likes/{videoId}")]
-    [AllowAnonymous]
     public async Task<ActionResult> SetLike([FromRoute] string videoId, [FromQuery] bool liked = true, [FromQuery] string? title = null, [FromQuery] string? channelTitle = null, [FromQuery] string? userId = null, CancellationToken ct = default)
     {
-        var uid = NormUser(userId);
+        if (TargetUser(userId) is not { } uid) return Forbid();
         await _store.SetLikeAsync(uid, new YouTubeVideoItem { VideoId = videoId, Title = title ?? videoId, ChannelTitle = channelTitle ?? string.Empty }, liked, ct).ConfigureAwait(false);
 
         var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         if (cfg.SyncLocalActionsToGoogle && cfg.EnableFavoriteToLikeSync)
         {
             using var client = CreateClient();
-            await client.RateVideoAsync(videoId, liked ? "like" : "none", userId, ct).ConfigureAwait(false);
+            await client.RateVideoAsync(videoId, liked ? "like" : "none", uid, ct).ConfigureAwait(false);
         }
 
         return Ok(new { liked, videoId });
     }
 
     [HttpGet("video/{videoId}/related")]
-    [AllowAnonymous]
     public async Task<ActionResult> GetRelated([FromRoute] string videoId, CancellationToken ct = default)
     {
         using var client = CreateClient();
@@ -231,10 +233,10 @@ public sealed class YouTubeSelfHostedController : ControllerBase
     }
 
     [HttpPost("google/import")]
-    [AllowAnonymous]
     public async Task<ActionResult> ImportFromGoogle([FromQuery] string? userId = null, CancellationToken ct = default)
     {
-        var (subs, playlists, likes) = await _recommendations.ImportFromGoogleAsync(NormUser(userId), ct).ConfigureAwait(false);
+        if (TargetUser(userId) is not { } uid) return Forbid();
+        var (subs, playlists, likes) = await _recommendations.ImportFromGoogleAsync(uid, ct).ConfigureAwait(false);
         return Ok(new { imported = true, subscriptions = subs, playlists, likes });
     }
 
@@ -244,6 +246,9 @@ public sealed class YouTubeSelfHostedController : ControllerBase
         return await client.GetBrowseFeedAsync("FEtrending", null, 25, ct).ConfigureAwait(false);
     }
 
-    private static string NormUser(string? userId) =>
-        string.IsNullOrWhiteSpace(userId) ? "default" : userId.Replace("-", string.Empty, StringComparison.Ordinal).Trim().ToLowerInvariant();
+    // The caller's own data, or another user's for an administrator; null means forbidden.
+    private string? TargetUser(string? userId) =>
+        ControllerAuthHelper.TryGetCaller(User, _userManager, out var caller) && caller != null
+            ? ControllerAuthHelper.ResolveTargetUserId(caller, userId)
+            : null;
 }

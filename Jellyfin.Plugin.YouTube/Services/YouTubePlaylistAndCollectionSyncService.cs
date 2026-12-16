@@ -139,50 +139,19 @@ public class YouTubePlaylistAndCollectionSyncService : IHostedService
                 usersToSync.Add(null);
             }
 
-            Guid.TryParse(config.PrimaryJellyfinUserId, out var userGuid);
-            if (userGuid == Guid.Empty && !string.IsNullOrWhiteSpace(primaryUser))
-            {
-                var userObj = _userManager.GetUserByName(primaryUser);
-                if (userObj != null)
-                {
-                    userGuid = userObj.Id;
-                }
-            }
-
-            // Clean up legacy playlists once
-            try
-            {
-                var legacyPlaylists = _libraryManager.GetItemList(new InternalItemsQuery
-                {
-                    IncludeItemTypes = new[] { BaseItemKind.Playlist },
-                    Recursive = true
-                }).OfType<Playlist>().Where(p => p.Name != null && p.Name.Contains("YouTube", StringComparison.OrdinalIgnoreCase)).ToList();
-
-                foreach (var lp in legacyPlaylists)
-                {
-                    _libraryManager.DeleteItem(lp, new DeleteOptions { DeleteFileLocation = true }, true);
-                    _logger.LogInformation("Purged legacy YouTube playlist '{Name}' in favor of Collections", lp.Name);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Could not purge legacy YouTube playlists");
-            }
-
-            // Sync collections for each user (use username prefix in collection name for multi-user)
+            // Personal feeds become private playlists of their Jellyfin user: collections are visible to every user.
             foreach (var userKey in usersToSync)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var isOnlyUser = usersToSync.Count == 1;
-                var collPrefix = (isOnlyUser || string.IsNullOrWhiteSpace(userKey)) ? "YouTube" : $"YouTube [{userKey}]";
+                var ownerId = ResolveJellyfinUserId(userKey);
 
-                // 1. Sync feed-based collections
+                // 1. Sync feed-based playlists
                 var collectionFeeds = new (string Name, string BrowseId)[]
                 {
-                    ($"{collPrefix}: Watch Later", "VLWL"),
-                    ($"{collPrefix}: Liked Videos", "VLLV"),
-                    ($"{collPrefix}: Recommendations", "FEwhat_to_watch"),
-                    ($"{collPrefix}: Subscriptions", "FEsubscriptions")
+                    ("YouTube: Watch Later", "VLWL"),
+                    ("YouTube: Liked Videos", "VLLV"),
+                    ("YouTube: Recommendations", "FEwhat_to_watch"),
+                    ("YouTube: Subscriptions", "FEsubscriptions")
                 };
 
                 foreach (var (colName, browseId) in collectionFeeds)
@@ -199,12 +168,12 @@ public class YouTubePlaylistAndCollectionSyncService : IHostedService
 
                         if (itemIds.Count > 0)
                         {
-                            await UpsertCollectionOnlyAsync(colName, itemIds).ConfigureAwait(false);
+                            await UpsertPersonalListAsync(ownerId, userKey, colName, itemIds).ConfigureAwait(false);
                         }
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogDebug(ex, "Could not sync feed collection '{Name}' for user {User}", colName, userKey ?? "anonymous");
+                        _logger.LogDebug(ex, "Could not sync feed playlist '{Name}' for user {User}", colName, userKey ?? "anonymous");
                     }
                 }
 
@@ -224,7 +193,7 @@ public class YouTubePlaylistAndCollectionSyncService : IHostedService
 
                         if (itemIds.Count > 0)
                         {
-                            await UpsertCollectionOnlyAsync($"{collPrefix}: {pl.Title}", itemIds).ConfigureAwait(false);
+                            await UpsertPersonalListAsync(ownerId, userKey, $"YouTube: {pl.Title}", itemIds).ConfigureAwait(false);
                         }
                     }
                 }
@@ -273,6 +242,7 @@ public class YouTubePlaylistAndCollectionSyncService : IHostedService
                 if (audioMap.Count > 0)
                 {
                     var primaryKey = usersToSync.FirstOrDefault();
+                    var primaryOwnerId = ResolveJellyfinUserId(primaryKey);
                     var musicFeeds = new (string Name, string BrowseId)[]
                     {
                         ("YouTube Music: Supermix & Charts", "FEmusic"),
@@ -293,7 +263,7 @@ public class YouTubePlaylistAndCollectionSyncService : IHostedService
 
                             if (trackIds.Count > 0)
                             {
-                                await UpsertCollectionOnlyAsync(colName, trackIds).ConfigureAwait(false);
+                                await UpsertPersonalListAsync(primaryOwnerId, primaryKey, colName, trackIds).ConfigureAwait(false);
                             }
                         }
                         catch (Exception ex)
@@ -315,6 +285,80 @@ public class YouTubePlaylistAndCollectionSyncService : IHostedService
     }
 
 
+
+    private Guid ResolveJellyfinUserId(string? userKey)
+    {
+        if (string.IsNullOrWhiteSpace(userKey))
+        {
+            return Guid.Empty;
+        }
+
+        if (Guid.TryParse(userKey, out var id) && _userManager.GetUserById(id) != null)
+        {
+            return id;
+        }
+
+        return _userManager.GetUserByName(userKey)?.Id ?? Guid.Empty;
+    }
+
+    /// <summary>
+    /// Writes a personal feed as a private playlist of its owner and removes the shared collection
+    /// that earlier versions created for it under the same name (or with a "YouTube [user]" prefix).
+    /// Feeds with no Jellyfin owner (no linked account) hold public data and stay collections.
+    /// </summary>
+    internal async Task UpsertPersonalListAsync(Guid ownerId, string? userKey, string name, List<Guid> itemIds)
+    {
+        if (ownerId == Guid.Empty)
+        {
+            await UpsertCollectionOnlyAsync(name, itemIds).ConfigureAwait(false);
+            return;
+        }
+
+        var legacyNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
+        if (!string.IsNullOrWhiteSpace(userKey) && name.StartsWith("YouTube: ", StringComparison.Ordinal))
+        {
+            legacyNames.Add($"YouTube [{userKey}]: {name["YouTube: ".Length..]}");
+        }
+
+        try
+        {
+            var legacy = _libraryManager.GetItemList(new InternalItemsQuery
+            {
+                IncludeItemTypes = new[] { BaseItemKind.BoxSet },
+                CollapseBoxSetItems = false
+            }).OfType<BoxSet>().Where(b => b.Name != null && legacyNames.Contains(b.Name)).ToList();
+            foreach (var boxSet in legacy)
+            {
+                _libraryManager.DeleteItem(boxSet, new DeleteOptions { DeleteFileLocation = true }, true);
+                _logger.LogInformation("Replaced shared collection '{Name}' with a private playlist", boxSet.Name);
+            }
+
+            var playlist = _playlistManager.GetPlaylists(ownerId)
+                .FirstOrDefault(p => p.OwnerUserId == ownerId && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (playlist == null)
+            {
+                await _playlistManager.CreatePlaylist(new PlaylistCreationRequest
+                {
+                    Name = name,
+                    UserId = ownerId,
+                    ItemIdList = itemIds,
+                    Public = false
+                }).ConfigureAwait(false);
+                return;
+            }
+
+            var current = playlist.LinkedChildren.Where(c => c.ItemId.HasValue).Select(c => c.ItemId!.Value).ToHashSet();
+            var toAdd = itemIds.Where(id => !current.Contains(id)).ToList();
+            if (toAdd.Count > 0)
+            {
+                await _playlistManager.AddItemToPlaylistAsync(playlist.Id, toAdd, null, ownerId).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not create/update private playlist '{Name}'", name);
+        }
+    }
 
     private async Task UpsertCollectionOnlyAsync(string name, List<Guid> itemIds)
     {
