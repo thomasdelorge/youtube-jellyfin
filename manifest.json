@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/FaserF/youtube-jellyfin/main/Jellyfin.Plugin.YouTube/thumb.png",
     "versions": [
       {
+        "version": "1.2.3.1",
+        "changelog": "Fork build (thomasdelorge/youtube-jellyfin) with the security fixes proposed for upstream issue #55: authentication on all plugin endpoints, signed stream URLs, private per-user playlists instead of shared collections, admin-only OAuth client changes.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/thomasdelorge/youtube-jellyfin/releases/download/v1.2.3.1/youtube.zip",
+        "checksum": "dc061973cbbbc1b1f10fec0c897babce",
+        "timestamp": "2026-12-16T00:00:00Z"
+      },
+      {
         "version": "1.2.2.0",
         "changelog": "Changes since `v1.1.3.0`:\n\n### \u2728 New Features\n\n- **library:** per-user YouTube `.strm` library isolation and per-user collections\n- **public-library:** configurable Public / Shared Library (Trending, Most Viewed, Gaming, Music, Country News, Custom Channels; default OFF, Germany `DE` default news region)\n\n### \ud83d\udc1b Bug Fixes\n\n- **oauth,ui:** fix HTTP 401 on `/api/youtubePlugin/diagnostics` and `/api/youtubePlugin/auth/device-code` by resolving Jellyfin `ApiClient` / `localStorage` token and sending `Authorization` + `X-Emby-Token` headers\n- **manifest:** deduplicate `1.1.2.0` entry and include `1.2.2.0` release package",
         "targetAbi": "12.0.0.0",
