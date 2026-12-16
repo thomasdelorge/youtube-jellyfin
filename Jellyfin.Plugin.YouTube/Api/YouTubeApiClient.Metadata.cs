@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.YouTube.Helpers;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -72,7 +73,7 @@ public partial class YouTubeApiClient
                             item.ViewCount = vc;
                         }
 
-                        _cache[cacheKey] = (item, DateTime.UtcNow);
+                        _cache.SetBounded(cacheKey, (item, DateTime.UtcNow));
                         return item;
                     }
                 }
@@ -103,7 +104,7 @@ public partial class YouTubeApiClient
                     DislikeStats = stream.DislikeStats,
                     SponsorSegments = stream.SponsorSegments
                 };
-                _cache[cacheKey] = (item, DateTime.UtcNow);
+                _cache.SetBounded(cacheKey, (item, DateTime.UtcNow));
                 return item;
             }
         }
@@ -125,7 +126,7 @@ public partial class YouTubeApiClient
                 ChannelTitle = root.TryGetProperty("author_name", out var a) ? a.GetString() ?? string.Empty : string.Empty,
                 ThumbnailUrl = $"https://i.ytimg.com/vi/{videoId}/hqdefault.jpg"
             };
-            _cache[cacheKey] = (fallbackItem, DateTime.UtcNow);
+            _cache.SetBounded(cacheKey, (fallbackItem, DateTime.UtcNow));
             return fallbackItem;
         }
         catch (Exception ex)
@@ -194,7 +195,7 @@ public partial class YouTubeApiClient
                             ThumbnailUrl = thumb,
                             BannerUrl = banner
                         };
-                        _cache[cacheKey] = (ch, DateTime.UtcNow);
+                        _cache.SetBounded(cacheKey, (ch, DateTime.UtcNow));
                         return ch;
                     }
                 }
@@ -215,7 +216,7 @@ public partial class YouTubeApiClient
                 Description = $"YouTube Channel: {rssVideos[0].ChannelTitle}",
                 ThumbnailUrl = rssVideos[0].ThumbnailUrl
             };
-            _cache[cacheKey] = (fallbackCh, DateTime.UtcNow);
+            _cache.SetBounded(cacheKey, (fallbackCh, DateTime.UtcNow));
             return fallbackCh;
         }
 

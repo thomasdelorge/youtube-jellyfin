@@ -1100,7 +1100,7 @@ public class YouTubePluginController : ControllerBase
         var items = await client.GetPlaylistVideosAsync(playlistId, userId, clampedMax, cancellationToken).ConfigureAwait(false);
         if (items.Count > 0)
         {
-            _playlistCache[cacheKey] = (DateTime.UtcNow, items);
+            _playlistCache.SetBounded(cacheKey, (DateTime.UtcNow, items));
         }
 
         return Ok(new { playlistId, items, cached = false });

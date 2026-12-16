@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.YouTube.Helpers;
 using System.Collections.Concurrent;
 using Jellyfin.Plugin.YouTube.Api;
 using Jellyfin.Plugin.YouTube.Configuration;
@@ -152,7 +153,7 @@ public class YouTubeMediaSourceProvider : IMediaSourceProvider, IHasOrder
 
                 if (hasCached)
                 {
-                    _sourceCache[cacheKey] = (audioSource, DateTime.UtcNow);
+                    _sourceCache.SetBounded(cacheKey, (audioSource, DateTime.UtcNow));
                 }
                 return new[] { audioSource };
             }
@@ -269,7 +270,7 @@ public class YouTubeMediaSourceProvider : IMediaSourceProvider, IHasOrder
 
             if (hasCached && allSources.Count > 0)
             {
-                _sourceCache[cacheKey] = (allSources[0], DateTime.UtcNow);
+                _sourceCache.SetBounded(cacheKey, (allSources[0], DateTime.UtcNow));
             }
             return allSources;
         }

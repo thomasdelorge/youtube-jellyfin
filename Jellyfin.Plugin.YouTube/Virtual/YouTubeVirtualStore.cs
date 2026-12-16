@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.YouTube.Api;
+using Jellyfin.Plugin.YouTube.Helpers;
 using Jellyfin.Plugin.YouTube.Configuration;
 using Jellyfin.Plugin.YouTube.Models;
 using Jellyfin.Plugin.YouTube.Providers;
@@ -119,7 +120,11 @@ public sealed class YouTubeVirtualStore
     public void SetSearchCache(string key, List<YouTubeVideoItem> items)
     {
         _searchCache[key] = (items, DateTime.UtcNow);
-        if (_searchCache.Count > 256)
+        if (_searchCache.Count > ResourceLimits.MaxCacheEntries)
+        {
+            _searchCache.Clear();
+        }
+        else if (_searchCache.Count > 256)
         {
             var cutoff = DateTime.UtcNow - SearchCacheTtl;
             foreach (var kv in _searchCache)
@@ -337,6 +342,15 @@ public sealed class YouTubeVirtualStore
         foreach (var kv in _entries)
         {
             if (kv.Value.CachedAtUtc < cutoff)
+            {
+                _entries.TryRemove(kv.Key, out _);
+            }
+        }
+
+        // Fresh entries can still overflow: drop the oldest down to 1800 so this does not run on every call.
+        if (_entries.Count > 2000)
+        {
+            foreach (var kv in _entries.OrderBy(e => e.Value.CachedAtUtc).Take(_entries.Count - 1800).ToList())
             {
                 _entries.TryRemove(kv.Key, out _);
             }

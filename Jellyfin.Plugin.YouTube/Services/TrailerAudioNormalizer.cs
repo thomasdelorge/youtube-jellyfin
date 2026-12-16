@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Jellyfin.Plugin.YouTube.Helpers;
 using Jellyfin.Plugin.YouTube.Models;
 using Microsoft.Extensions.Logging;
 
@@ -11,6 +12,7 @@ namespace Jellyfin.Plugin.YouTube.Services;
 public static class TrailerAudioNormalizer
 {
     private const int MaxCachedTrailers = 25;
+    private const long MaxTrailerSeconds = 15 * 60;
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Locks = new(StringComparer.Ordinal);
     private static readonly string CacheDir = Path.Combine(Path.GetTempPath(), "yt-trailers");
 
@@ -20,7 +22,8 @@ public static class TrailerAudioNormalizer
         ILogger logger,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(videoId))
+        // Longer videos are not trailers: the caller streams them instead of downloading them whole.
+        if (!ResourceLimits.IsVideoId(videoId) || info.DurationSeconds > MaxTrailerSeconds)
         {
             return null;
         }
@@ -102,10 +105,28 @@ public static class TrailerAudioNormalizer
                     proc.StartInfo.ArgumentList.Add(a);
                 }
 
+                if (!await ResourceLimits.FfmpegSlots.WaitAsync(ResourceLimits.SlotTimeout, cancellationToken).ConfigureAwait(false))
+                {
+                    logger.LogWarning("ffmpeg is busy, not normalizing trailer {VideoId}", videoId);
+                    return null;
+                }
+
+                using var slot = new SlotLease(ResourceLimits.FfmpegSlots);
                 proc.Start();
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeoutCts.CancelAfter(TimeSpan.FromSeconds(90));
-                await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+                var stderrTask = proc.StandardError.ReadToEndAsync(CancellationToken.None);
+                try
+                {
+                    await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    ResourceLimits.KillIfRunning(proc);
+                    await proc.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+                    File.Delete(tmpPath);
+                    throw;
+                }
 
                 if (proc.ExitCode == 0 && File.Exists(tmpPath) && new FileInfo(tmpPath).Length > 10_000)
                 {
@@ -115,7 +136,7 @@ public static class TrailerAudioNormalizer
                 }
 
                 lastExit = proc.ExitCode;
-                lastErr = await proc.StandardError.ReadToEndAsync(CancellationToken.None).ConfigureAwait(false);
+                lastErr = await stderrTask.ConfigureAwait(false);
                 if (File.Exists(tmpPath))
                 {
                     File.Delete(tmpPath);

@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.YouTube.Helpers;
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -50,7 +51,7 @@ public class YouTubeLyricProvider : ILyricProvider, IHasOrder
         using var ms = new MemoryStream();
         lyric.Stream.CopyTo(ms);
         var content = System.Text.Encoding.UTF8.GetString(ms.ToArray());
-        LyricsCache[id] = (lyric.Format, content);
+        LyricsCache.SetBounded(id, (lyric.Format, content));
         return new[]
         {
             new RemoteLyricInfo

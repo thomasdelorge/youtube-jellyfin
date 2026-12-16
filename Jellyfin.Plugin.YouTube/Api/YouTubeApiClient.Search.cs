@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.YouTube.Helpers;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -76,7 +77,7 @@ public partial class YouTubeApiClient
 
         if (list.Count > 0)
         {
-            _cache[cacheKey] = (list, DateTime.UtcNow);
+            _cache.SetBounded(cacheKey, (list, DateTime.UtcNow));
         }
 
         return list;
