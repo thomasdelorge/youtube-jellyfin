@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.YouTube.Helpers;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -42,7 +43,7 @@ public partial class YouTubeApiClient
             {
                 var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 var segments = JsonSerializer.Deserialize<List<SponsorBlockSegmentDto>>(json) ?? new List<SponsorBlockSegmentDto>();
-                _sbCache[videoId] = (segments, DateTime.UtcNow);
+                _sbCache.SetBounded(videoId, (segments, DateTime.UtcNow));
                 return segments;
             }
         }
@@ -52,7 +53,7 @@ public partial class YouTubeApiClient
         }
 
         var empty = new List<SponsorBlockSegmentDto>();
-        _sbCache[videoId] = (empty, DateTime.UtcNow);
+        _sbCache.SetBounded(videoId, (empty, DateTime.UtcNow));
         return empty;
     }
 
@@ -87,7 +88,7 @@ public partial class YouTubeApiClient
                 var stats = JsonSerializer.Deserialize<ReturnYouTubeDislikeDto>(json);
                 if (stats != null)
                 {
-                    _rydCache[videoId] = (stats, DateTime.UtcNow);
+                    _rydCache.SetBounded(videoId, (stats, DateTime.UtcNow));
                     return stats;
                 }
             }

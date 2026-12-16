@@ -54,13 +54,14 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" ExcludeAssets="runtime" PrivateAssets="all" />
-    <PackageReference Include="Npgsql" Version="11.0.0" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
+    <PackageReference Include="Npgsql" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>
     <None Remove="Configuration\configPage.html" />
     <EmbeddedResource Include="Configuration\configPage.html" />
+    <EmbeddedResource Include="Configuration\ui\*" />
     <None Remove="Features\Script\youtubePlugin.js" />
     <EmbeddedResource Include="Features\Script\youtubePlugin.js" />
     <None Remove="thumb.png" />

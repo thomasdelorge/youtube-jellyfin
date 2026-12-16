@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.YouTube.Helpers;
 using System.Text;
 using System.Text.Json;
 using Jellyfin.Plugin.YouTube.Configuration;
@@ -120,7 +121,7 @@ public partial class YouTubeApiClient
                 list.RemoveAll(v => string.Equals(v.VideoId, videoId, StringComparison.OrdinalIgnoreCase));
                 if (list.Count > 0)
                 {
-                    _cache[cacheKey] = (list, DateTime.UtcNow);
+                    _cache.SetBounded(cacheKey, (list, DateTime.UtcNow));
                 }
             }
         }

@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.YouTube.Helpers;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -33,7 +34,7 @@ public partial class YouTubeApiClient
             var liked = await GetLikedVideosApiV3Async(token, maxResults, cancellationToken).ConfigureAwait(false);
             if (liked.Count > 0)
             {
-                _cache[cacheKey] = (liked, DateTime.UtcNow);
+                _cache.SetBounded(cacheKey, (liked, DateTime.UtcNow));
                 return liked;
             }
         }
@@ -43,7 +44,7 @@ public partial class YouTubeApiClient
             var popular = await GetMostPopularVideosApiV3Async(token, maxResults, cancellationToken).ConfigureAwait(false);
             if (popular.Count > 0)
             {
-                _cache[cacheKey] = (popular, DateTime.UtcNow);
+                _cache.SetBounded(cacheKey, (popular, DateTime.UtcNow));
                 return popular;
             }
         }
@@ -53,7 +54,7 @@ public partial class YouTubeApiClient
             var popularMusic = await GetMostPopularVideosApiV3Async(token, maxResults, cancellationToken, "10").ConfigureAwait(false);
             if (popularMusic.Count > 0)
             {
-                _cache[cacheKey] = (popularMusic, DateTime.UtcNow);
+                _cache.SetBounded(cacheKey, (popularMusic, DateTime.UtcNow));
                 return popularMusic;
             }
         }
@@ -128,7 +129,7 @@ public partial class YouTubeApiClient
             results = await SearchVideosAsync(query, null, maxResults, cancellationToken).ConfigureAwait(false);
         }
 
-        _cache[cacheKey] = (results, DateTime.UtcNow);
+        _cache.SetBounded(cacheKey, (results, DateTime.UtcNow));
         return results;
     }
 
@@ -338,7 +339,7 @@ public partial class YouTubeApiClient
 
         if (list.Count > 0)
         {
-            _cache[cacheKey] = (list, DateTime.UtcNow);
+            _cache.SetBounded(cacheKey, (list, DateTime.UtcNow));
         }
 
         return list;
@@ -547,6 +548,11 @@ public partial class YouTubeApiClient
         CancellationToken cancellationToken)
     {
         var list = new List<YouTubeVideoItem>();
+        if (!ResourceLimits.IsPlaylistId(playlistId))
+        {
+            return list;
+        }
+
         try
         {
             var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -566,6 +572,12 @@ public partial class YouTubeApiClient
             psi.ArgumentList.Add(maxResults.ToString(System.Globalization.CultureInfo.InvariantCulture));
             psi.ArgumentList.Add($"https://www.youtube.com/playlist?list={playlistId}");
 
+            if (!await ResourceLimits.YtDlpSlots.WaitAsync(ResourceLimits.SlotTimeout, cancellationToken).ConfigureAwait(false))
+            {
+                return list;
+            }
+
+            using var slot = new SlotLease(ResourceLimits.YtDlpSlots);
             using var proc = System.Diagnostics.Process.Start(psi);
             if (proc == null)
             {
@@ -574,8 +586,19 @@ public partial class YouTubeApiClient
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             cts.CancelAfter(TimeSpan.FromSeconds(15));
-            var stdout = await proc.StandardOutput.ReadToEndAsync(cts.Token).ConfigureAwait(false);
-            await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            string stdout;
+            try
+            {
+                var stderrTask = proc.StandardError.ReadToEndAsync(cts.Token);
+                stdout = await proc.StandardOutput.ReadToEndAsync(cts.Token).ConfigureAwait(false);
+                await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+                _ = await stderrTask.ConfigureAwait(false);
+            }
+            finally
+            {
+                ResourceLimits.KillIfRunning(proc);
+            }
+
             if (proc.ExitCode != 0 || string.IsNullOrWhiteSpace(stdout))
             {
                 return list;

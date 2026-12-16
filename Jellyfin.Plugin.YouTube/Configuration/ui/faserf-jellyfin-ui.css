@@ -1,0 +1,300 @@
+/* FaserF Universal Jellyfin Plugin UI — Built on shared-tokens/faserf-tokens.css */
+:root {
+  --fj-accent: #00a4dc;
+  --fj-accent-2: #aa5cc3;
+  --fj-ok: #22c55e;
+  --fj-warn: #f59e0b;
+  --fj-err: #ef4444;
+  --fj-text: rgba(255, 255, 255, 0.94);
+  --fj-muted: rgba(255, 255, 255, 0.62);
+  --fj-radius: 16px;
+  --fj-radius-sm: 10px;
+}
+
+.fj-shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 18px 16px 48px;
+  color: var(--fj-text);
+  font-family: inherit;
+}
+
+.fj-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 22px;
+  border-radius: var(--fj-radius);
+  background: var(--faserf-glass-elevated, rgba(26, 26, 32, 0.86));
+  border: 1px solid var(--faserf-glass-border, rgba(255, 255, 255, 0.11));
+  box-shadow: var(--faserf-glass-highlight, inset 0 1px 0 rgba(255, 255, 255, 0.09)), var(--faserf-shadow-soft, 0 8px 28px rgba(0, 0, 0, 0.16));
+  backdrop-filter: var(--faserf-glass-blur, blur(28px) saturate(170%));
+  margin-bottom: 16px;
+}
+
+.fj-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fj-brand h2 {
+  margin: 0;
+  font-size: 1.32rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.fj-brand p {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  color: var(--fj-muted);
+}
+
+.fj-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--faserf-glass-border, rgba(255, 255, 255, 0.1));
+  margin-bottom: 18px;
+}
+
+.fj-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fj-muted);
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--faserf-spring-fast, 180ms cubic-bezier(0.22, 1, 0.36, 1)), background-color 160ms ease, color 160ms ease;
+}
+
+.fj-tab:hover {
+  color: var(--fj-text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.fj-tab.active {
+  color: #fff;
+  background: linear-gradient(135deg, rgba(0, 164, 220, 0.28), rgba(170, 92, 195, 0.24));
+  border-color: rgba(0, 164, 220, 0.45);
+}
+
+.fj-tab-panel {
+  display: none;
+}
+
+.fj-tab-panel.active {
+  display: block;
+  animation: faserf-tab-enter 220ms var(--faserf-spring, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+.fj-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.fj-card {
+  padding: 18px 20px;
+  border-radius: var(--fj-radius);
+  background: var(--faserf-glass-bg, rgba(20, 20, 24, 0.76));
+  border: 1px solid var(--faserf-glass-border, rgba(255, 255, 255, 0.11));
+  box-shadow: var(--faserf-glass-highlight, inset 0 1px 0 rgba(255, 255, 255, 0.09)), var(--faserf-shadow-soft, 0 8px 28px rgba(0, 0, 0, 0.16));
+  margin-bottom: 14px;
+}
+
+.fj-card-title {
+  margin: 0 0 6px;
+  font-size: 1.02rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fj-card-sub {
+  margin: 0 0 14px;
+  font-size: 0.84rem;
+  color: var(--fj-muted);
+}
+
+.fj-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.fj-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.fj-field label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--fj-muted);
+}
+
+.fj-input,
+.fj-select,
+.fj-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border-radius: var(--fj-radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.34);
+  color: var(--fj-text);
+  font-size: 0.88rem;
+}
+
+.fj-input:focus,
+.fj-select:focus,
+.fj-textarea:focus {
+  outline: none;
+  border-color: var(--fj-accent);
+  box-shadow: 0 0 0 2px rgba(0, 164, 220, 0.22);
+}
+
+.fj-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--fj-radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+  font-size: 0.88rem;
+}
+
+.fj-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--fj-radius-sm);
+  padding: 9px 16px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--fj-text);
+  background: rgba(255, 255, 255, 0.07);
+  transition: transform var(--faserf-spring-fast, 180ms cubic-bezier(0.22, 1, 0.36, 1)), background-color 160ms ease;
+}
+
+.fj-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.fj-btn:active {
+  transform: scale(0.98);
+}
+
+.fj-btn-primary {
+  background: linear-gradient(135deg, var(--fj-accent), var(--fj-accent-2));
+  border-color: transparent;
+  color: #fff;
+}
+
+.fj-btn-danger {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+}
+
+.fj-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.fj-pill-ok {
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.4);
+  background: rgba(34, 197, 94, 0.14);
+}
+
+.fj-pill-warn {
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.fj-pill-err {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.fj-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.fj-stat-val {
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.fj-stat-label {
+  font-size: 0.78rem;
+  color: var(--fj-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fj-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.fj-table th,
+.fj-table td {
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.fj-table th {
+  color: var(--fj-muted);
+  font-weight: 600;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+}
+
+.fj-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 9999;
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: rgba(18, 22, 28, 0.94);
+  border: 1px solid rgba(0, 164, 220, 0.45);
+  color: #fff;
+  font-size: 0.88rem;
+  font-weight: 600;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+  animation: faserf-tab-enter 200ms var(--faserf-spring, ease) both;
+}

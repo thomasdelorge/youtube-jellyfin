@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.YouTube.Helpers;
 using System.Text.Json;
 using Jellyfin.Plugin.YouTube.Configuration;
 using Jellyfin.Plugin.YouTube.Models;
@@ -92,7 +93,7 @@ public partial class YouTubeApiClient
                 ThumbnailUrl = thumbUrl,
                 ThumbnailTimestamp = thumbTs
             };
-            _cache[cacheKey] = (dto, DateTime.UtcNow);
+            _cache.SetBounded(cacheKey, (dto, DateTime.UtcNow));
             return dto;
         }
         catch (Exception ex)

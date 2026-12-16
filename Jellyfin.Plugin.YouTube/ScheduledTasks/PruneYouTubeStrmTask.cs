@@ -1,5 +1,6 @@
 using Jellyfin.Plugin.YouTube.Configuration;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 
@@ -12,12 +13,14 @@ namespace Jellyfin.Plugin.YouTube.ScheduledTasks;
 public sealed class PruneYouTubeStrmTask : IScheduledTask
 {
     private readonly ILibraryManager _libraryManager;
+    private readonly IDirectoryService? _directoryService;
     private readonly ILogger<PruneYouTubeStrmTask> _logger;
 
-    public PruneYouTubeStrmTask(ILibraryManager libraryManager, ILogger<PruneYouTubeStrmTask> logger)
+    public PruneYouTubeStrmTask(ILibraryManager libraryManager, ILogger<PruneYouTubeStrmTask> logger, IDirectoryService? directoryService = null)
     {
         _libraryManager = libraryManager;
         _logger = logger;
+        _directoryService = directoryService;
     }
 
     public string Name => "Prune Legacy YouTube .strm & .nfo Files";
@@ -27,7 +30,7 @@ public sealed class PruneYouTubeStrmTask : IScheduledTask
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 
-    public Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         progress.Report(10);
         var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -52,10 +55,9 @@ public sealed class PruneYouTubeStrmTask : IScheduledTask
         _logger.LogInformation("Pruned {Count} legacy YouTube .strm/.nfo files", removed);
         if (removed > 0)
         {
-            _libraryManager.QueueLibraryScan();
+            await SyncYouTubeStrmTask.QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, new[] { config.StrmLibraryPath, config.YouTubeMusicLibraryPath }, cancellationToken).ConfigureAwait(false);
         }
 
         progress.Report(100);
-        return Task.CompletedTask;
     }
 }

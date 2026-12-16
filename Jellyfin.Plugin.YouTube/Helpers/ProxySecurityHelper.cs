@@ -314,7 +314,7 @@ public static class ProxySecurityHelper
             }
         }
 
-        DnsCache[host] = (addresses, DateTime.UtcNow);
+        DnsCache.SetBounded(host, (addresses, DateTime.UtcNow));
         return addresses;
     }
 

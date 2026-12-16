@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.YouTube.Helpers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http.Headers;
@@ -17,7 +18,7 @@ public partial class YouTubeApiClient
         string videoId,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(videoId))
+        if (!ResourceLimits.IsVideoId(videoId))
         {
             return null;
         }
@@ -29,17 +30,12 @@ public partial class YouTubeApiClient
         }
 
         var task = _inflightStreams.GetOrAdd(videoId, id => ResolveStreamCoreAsync(id));
-        try
-        {
-            return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            if (task.IsCompleted)
-            {
-                _inflightStreams.TryRemove(videoId, out _);
-            }
-        }
+
+        // Removed on completion, even when every caller has given up.
+        _ = task.ContinueWith(
+            t => _inflightStreams.TryRemove(new KeyValuePair<string, Task<YouTubeStreamInfoDto?>>(videoId, t)),
+            TaskScheduler.Default);
+        return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<YouTubeStreamInfoDto?> ResolveStreamCoreAsync(string videoId)
@@ -59,7 +55,7 @@ public partial class YouTubeApiClient
             var fastInfo = await TryResolveViaInnertubeAsync(videoId, config, CancellationToken.None).ConfigureAwait(false);
             if (fastInfo != null && (!string.IsNullOrWhiteSpace(fastInfo.HlsManifestUrl) || !string.IsNullOrWhiteSpace(fastInfo.DirectStreamUrl)))
             {
-                _streamCache[videoId] = (fastInfo, DateTime.UtcNow);
+                _streamCache.SetBounded(videoId, (fastInfo, DateTime.UtcNow));
                 return fastInfo;
             }
         }
@@ -317,7 +313,7 @@ public partial class YouTubeApiClient
 
                 ParseSubtitlesAndCaptions(root, info);
 
-                _streamCache[videoId] = (info, DateTime.UtcNow);
+                _streamCache.SetBounded(videoId, (info, DateTime.UtcNow));
 
                 // Fetch optional SponsorBlock segments & Return YouTube Dislike asynchronously in background
                 // without blocking critical playback start latency
@@ -447,6 +443,12 @@ public partial class YouTubeApiClient
             psi.ArgumentList.Add(a);
         }
 
+        if (!await ResourceLimits.YtDlpSlots.WaitAsync(ResourceLimits.SlotTimeout).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        using var slot = new SlotLease(ResourceLimits.YtDlpSlots);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var proc = Process.Start(psi);
         if (proc == null)

@@ -8,6 +8,7 @@ using Jellyfin.Plugin.YouTube.Providers;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Entities;
@@ -30,6 +31,7 @@ public class YouTubeStartupService : IHostedService
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<YouTubeStartupService> _logger;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly IDirectoryService? _directoryService;
 
     private static readonly ConcurrentDictionary<string, DateTime> _recentSkips = new();
     private static readonly ConcurrentDictionary<(Guid UserId, Guid ItemId), bool> _clearingUserData = new();
@@ -44,7 +46,8 @@ public class YouTubeStartupService : IHostedService
         IUserManager userManager,
         IHttpClientFactory httpClientFactory,
         ILogger<YouTubeStartupService> logger,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        IDirectoryService? directoryService = null)
     {
         _appPaths = appPaths;
         _sessionManager = sessionManager;
@@ -54,6 +57,7 @@ public class YouTubeStartupService : IHostedService
         _httpClientFactory = httpClientFactory;
         _logger = logger;
         _loggerFactory = loggerFactory;
+        _directoryService = directoryService;
         Instance = this;
     }
 
@@ -242,7 +246,7 @@ public class YouTubeStartupService : IHostedService
                 var libraryOptions = new LibraryOptions
                 {
                     EnableInternetProviders = true,
-                    EnableRealtimeMonitor = true,
+                    EnableRealtimeMonitor = false,
                     SaveLocalMetadata = false,
                     PathInfos = new[] { new MediaPathInfo { Path = config.StrmLibraryPath } },
                     TypeOptions = new[] { CreateYouTubeTypeOptions("Series"), CreateYouTubeTypeOptions("Season"), CreateYouTubeTypeOptions("Episode") }
@@ -262,11 +266,12 @@ public class YouTubeStartupService : IHostedService
                 {
                     try
                     {
+                        await Task.Delay(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
                         using var client = new YouTubeApiClient(_httpClientFactory.CreateClient("YouTube"), _loggerFactory.CreateLogger<YouTubeApiClient>());
                         var added = await ScheduledTasks.SyncYouTubeStrmTask.PerformSyncAsync(client, config, _logger, CancellationToken.None, skipPrune: _libraryManager.IsScanRunning).ConfigureAwait(false);
                         if (added > 0 && !_libraryManager.IsScanRunning)
                         {
-                            _libraryManager.QueueLibraryScan();
+                            await ScheduledTasks.SyncYouTubeStrmTask.QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, new[] { config.StrmLibraryPath }, CancellationToken.None).ConfigureAwait(false);
                         }
                     }
                     catch (Exception ex)
@@ -304,7 +309,7 @@ public class YouTubeStartupService : IHostedService
                 var libraryOptions = new LibraryOptions
                 {
                     EnableInternetProviders = true,
-                    EnableRealtimeMonitor = true,
+                    EnableRealtimeMonitor = false,
                     SaveLocalMetadata = false,
                     PathInfos = new[] { new MediaPathInfo { Path = config.YouTubeMusicLibraryPath } },
                     TypeOptions = new[] { CreateYouTubeTypeOptions("MusicArtist"), CreateYouTubeTypeOptions("MusicAlbum"), CreateYouTubeTypeOptions("Audio") }

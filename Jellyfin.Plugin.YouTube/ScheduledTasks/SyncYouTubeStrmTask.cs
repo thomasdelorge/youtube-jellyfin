@@ -3,7 +3,9 @@ using Jellyfin.Plugin.YouTube.Api;
 using Jellyfin.Plugin.YouTube.Configuration;
 using Jellyfin.Plugin.YouTube.Helpers;
 using Jellyfin.Plugin.YouTube.Models;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 
@@ -13,6 +15,7 @@ public class SyncYouTubeStrmTask : IScheduledTask
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILibraryManager _libraryManager;
+    private readonly IDirectoryService? _directoryService;
     private readonly ILogger<SyncYouTubeStrmTask> _logger;
     private readonly ILoggerFactory _loggerFactory;
 
@@ -20,12 +23,14 @@ public class SyncYouTubeStrmTask : IScheduledTask
         IHttpClientFactory httpClientFactory,
         ILibraryManager libraryManager,
         ILogger<SyncYouTubeStrmTask> logger,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        IDirectoryService? directoryService = null)
     {
         _httpClientFactory = httpClientFactory;
         _libraryManager = libraryManager;
         _logger = logger;
         _loggerFactory = loggerFactory;
+        _directoryService = directoryService;
     }
 
     public string Name => "Sync YouTube Subscriptions & Feeds to .strm Library";
@@ -38,12 +43,64 @@ public class SyncYouTubeStrmTask : IScheduledTask
         progress.Report(5);
         var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         using var client = new YouTubeApiClient(_httpClientFactory.CreateClient("YouTube"), _loggerFactory.CreateLogger<YouTubeApiClient>());
-        await PerformSyncAsync(client, config, _logger, cancellationToken, skipPrune: _libraryManager.IsScanRunning).ConfigureAwait(false);
-        if (!_libraryManager.IsScanRunning)
+        var added = await PerformSyncAsync(client, config, _logger, cancellationToken, skipPrune: _libraryManager.IsScanRunning).ConfigureAwait(false);
+        if (added > 0 && !_libraryManager.IsScanRunning)
         {
-            _libraryManager.QueueLibraryScan();
+            await QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, new[] { config.StrmLibraryPath, config.YouTubeMusicLibraryPath }, cancellationToken).ConfigureAwait(false);
         }
         progress.Report(100);
+    }
+
+    internal static async Task QueueTargetedRefreshAsync(
+        ILibraryManager? libraryManager,
+        IDirectoryService? directoryService,
+        ILogger logger,
+        IEnumerable<string?> targetPaths,
+        CancellationToken cancellationToken = default)
+    {
+        if (libraryManager == null || libraryManager.IsScanRunning)
+        {
+            return;
+        }
+
+        if (directoryService == null)
+        {
+            libraryManager.QueueLibraryScan();
+            return;
+        }
+
+        var refreshed = 0;
+        foreach (var path in targetPaths.Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p!)).Select(p => p!).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (libraryManager.FindByPath(path, true) is Folder folder)
+            {
+                try
+                {
+                    var opts = new MetadataRefreshOptions(directoryService)
+                    {
+                        MetadataRefreshMode = MetadataRefreshMode.Default,
+                        ImageRefreshMode = MetadataRefreshMode.Default,
+                        ReplaceAllMetadata = false
+                    };
+                    await folder.ValidateChildren(new Progress<double>(), opts, recursive: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+                    refreshed++;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogDebug(ex, "Targeted YouTube folder refresh failed for {Path}", path);
+                }
+            }
+        }
+
+        if (refreshed > 0)
+        {
+            logger.LogInformation("Completed targeted YouTube refresh across {Count} folder(s) without full global scan.", refreshed);
+        }
+        else
+        {
+            libraryManager.QueueLibraryScan();
+        }
     }
 
     public static async Task<int> PerformSyncAsync(
