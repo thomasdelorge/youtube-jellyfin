@@ -1,5 +1,6 @@
 using Jellyfin.Plugin.YouTube.Api;
 using Jellyfin.Plugin.YouTube.Configuration;
+using Jellyfin.Plugin.YouTube.Helpers;
 using Jellyfin.Plugin.YouTube.Models;
 using Jellyfin.Plugin.YouTube.Providers;
 using MediaBrowser.Controller.Channels;
@@ -416,7 +417,7 @@ public class YouTubeMusicChannel : IChannel, IRequiresMediaInfoCallback, IHasCac
         var bitrate = (config.YouTubeMusicPreferredBitrate > 0 ? config.YouTubeMusicPreferredBitrate : 256) * 1000;
         const string internalServerUrl = "http://127.0.0.1:8096";
 
-        var directAudioUrl = $"{internalServerUrl}/api/youtubePlugin/stream/{videoId}/audio.m4a";
+        var directAudioUrl = ProxySecurityHelper.SignStreamUrl($"{internalServerUrl}/api/youtubePlugin/stream/{videoId}/audio.m4a");
 
         var source = new MediaSourceInfo
         {

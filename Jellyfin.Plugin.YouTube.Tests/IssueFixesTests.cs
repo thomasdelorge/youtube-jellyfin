@@ -11,6 +11,7 @@ using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
@@ -313,7 +314,7 @@ public class IssueFixesTests
 
         var filter = new Jellyfin.Plugin.YouTube.Filters.YouTubePlaybackFilter(libMgr.Object, msp);
 
-        var httpCtx = new DefaultHttpContext();
+        var httpCtx = ApiKeyHttpContext();
         httpCtx.Request.Path = $"/Items/{itemId:N}/PlaybackInfo";
         httpCtx.Request.Scheme = "https";
         httpCtx.Request.Host = new HostString("jf.example.com");
@@ -364,7 +365,17 @@ public class IssueFixesTests
             new Mock<ILibraryManager>().Object,
             new Mock<IUserManager>().Object,
             new Mock<ILogger<YouTubePluginController>>().Object,
-            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(
+                        [new Claim("Jellyfin-UserId", Guid.NewGuid().ToString("N")), new Claim(ClaimTypes.Role, "Administrator")], "TestAuth"))
+                }
+            }
+        };
 
         var result = await controller.RequestDeviceCode(
             new YouTubePluginController.DeviceCodeRequest { ClientId = "bad-client.apps.googleusercontent.com" },
@@ -411,7 +422,7 @@ public class IssueFixesTests
             ControllerContext = new ControllerContext { HttpContext = httpCtx }
         };
 
-        var res = await controller.PlayOrProxyStream("dQw4w9WgXcQ", false, TestContext.Current.CancellationToken);
+        var res = await controller.PlayOrProxyStream("dQw4w9WgXcQ", false, Jellyfin.Plugin.YouTube.Helpers.ProxySecurityHelper.ComputeStreamSignature("dQw4w9WgXcQ"), TestContext.Current.CancellationToken);
         res.Should().BeOfType<OkResult>();
         httpCtx.Response.ContentType.Should().Be("video/mp4");
     }
@@ -433,7 +444,7 @@ public class IssueFixesTests
         libMgr.Setup(l => l.GetItemById(itemId)).Returns(item);
 
         var filter = new Jellyfin.Plugin.YouTube.Filters.YouTubePlaybackFilter(libMgr.Object);
-        var httpCtx = new DefaultHttpContext();
+        var httpCtx = ApiKeyHttpContext();
         httpCtx.Request.Path = $"/Videos/{itemId:N}/stream";
         httpCtx.Request.Scheme = "https";
         httpCtx.Request.Host = new HostString("jf.example.com");
@@ -449,8 +460,45 @@ public class IssueFixesTests
             new Microsoft.AspNetCore.Mvc.Filters.ActionExecutedContext(actionCtx, [], new object())));
 
         var redirect = executingCtx.Result.Should().BeOfType<RedirectResult>().Subject;
-        redirect.Url.Should().Be($"https://jf.example.com/api/youtubePlugin/stream/{freshVideoId}/play");
+        redirect.Url.Should().Be($"https://jf.example.com/api/youtubePlugin/stream/{freshVideoId}/play?sig="
+                                 + Jellyfin.Plugin.YouTube.Helpers.ProxySecurityHelper.ComputeStreamSignature(freshVideoId));
     }
+
+    [Fact]
+    public async Task YouTubePlaybackFilter_ShouldLeaveAnonymousCallersToJellyfin()
+    {
+        var itemId = Guid.NewGuid();
+        var item = new MediaBrowser.Controller.Entities.TV.Episode { Id = itemId, Path = "/data/youtube/Ep [YouTubeVideo-Zx9_TestVid1].strm" };
+        var libMgr = new Mock<ILibraryManager>();
+        libMgr.Setup(l => l.GetItemById(itemId)).Returns(item);
+
+        var httpCtx = ApiKeyHttpContext();
+        httpCtx.User = new ClaimsPrincipal(new ClaimsIdentity());
+        httpCtx.Request.Path = $"/Items/{itemId:N}/PlaybackInfo";
+        var actionCtx = new ActionContext(httpCtx, new Microsoft.AspNetCore.Routing.RouteData(), new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor());
+        var executingCtx = new Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext(
+            actionCtx, [], new Dictionary<string, object?> { ["itemId"] = itemId }, new object());
+        var nextCalled = false;
+
+        await new Jellyfin.Plugin.YouTube.Filters.YouTubePlaybackFilter(libMgr.Object).OnActionExecutionAsync(executingCtx, () =>
+        {
+            nextCalled = true;
+            return Task.FromResult(new Microsoft.AspNetCore.Mvc.Filters.ActionExecutedContext(actionCtx, [], new object()));
+        });
+
+        nextCalled.Should().BeTrue();
+        executingCtx.Result.Should().BeNull();
+    }
+
+    // An administrator API key: the filter serves it without a per-user visibility check.
+    private static DefaultHttpContext ApiKeyHttpContext() => new()
+    {
+        User = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("Jellyfin-User", "apikey"), new Claim("Jellyfin-IsApiKey", "true"), new Claim(ClaimTypes.Role, "Administrator")], "TestAuth")),
+        RequestServices = new ServiceCollection()
+            .AddSingleton(new Mock<IUserManager>().Object)
+            .BuildServiceProvider()
+    };
 
     [Fact]
     public async Task YouTubeApiClient_SendAsync_ShouldFallbackToDirectAndCooldownWhenProxyUnreachable()
@@ -593,7 +641,7 @@ public class IssueFixesTests
             ControllerContext = new ControllerContext { HttpContext = httpCtx }
         };
 
-        await controller.PlayOrProxyAudioStream(videoId, cancellationToken: TestContext.Current.CancellationToken);
+        await controller.PlayOrProxyAudioStream(videoId, sig: Jellyfin.Plugin.YouTube.Helpers.ProxySecurityHelper.ComputeStreamSignature(videoId), cancellationToken: TestContext.Current.CancellationToken);
 
         httpCtx.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
         httpCtx.Response.Headers["Access-Control-Allow-Origin"].ToString().Should().Be("*");

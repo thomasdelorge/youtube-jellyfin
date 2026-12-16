@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.YouTube.Api;
 using Jellyfin.Plugin.YouTube.Configuration;
+using Jellyfin.Plugin.YouTube.Helpers;
 using Jellyfin.Plugin.YouTube.Providers;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
@@ -106,7 +107,13 @@ public class SyncYouTubeTrailersTask : IScheduledTask
                 var trailerNfo = Path.Combine(movieDir, $"{baseName}-trailer.nfo");
 
                 // Check if movie already has any local trailer file in a single directory pass
-                if (File.Exists(trailerStrm) || HasLocalTrailerInDir(movieDir))
+                if (File.Exists(trailerStrm))
+                {
+                    await ResignStrmAsync(trailerStrm, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (HasLocalTrailerInDir(movieDir))
                 {
                     continue; // Already has local trailer
                 }
@@ -141,7 +148,7 @@ public class SyncYouTubeTrailersTask : IScheduledTask
                 if (!string.IsNullOrWhiteSpace(videoId))
                 {
                     var baseUrl = SyncYouTubeStrmTask.GetStrmServerBaseUrl(Plugin.Instance?.Configuration ?? new PluginConfiguration());
-                    var strmContent = $"{baseUrl}/api/youtubePlugin/stream/{videoId}/play?isTrailer=true\n";
+                    var strmContent = ProxySecurityHelper.SignStreamUrl($"{baseUrl}/api/youtubePlugin/stream/{videoId}/play?isTrailer=true") + "\n";
                     await File.WriteAllTextAsync(trailerStrm, strmContent, cancellationToken).ConfigureAwait(false);
 
                     var nfoContent = $@"<?xml version=""1.0"" encoding=""utf-8"" standalone=""yes""?>
@@ -182,7 +189,13 @@ public class SyncYouTubeTrailersTask : IScheduledTask
                 var trailerStrm = Path.Combine(series.Path, "trailer.strm");
                 var trailerNfo = Path.Combine(series.Path, "trailer.nfo");
 
-                if (File.Exists(trailerStrm) || HasLocalTrailerInDir(series.Path))
+                if (File.Exists(trailerStrm))
+                {
+                    await ResignStrmAsync(trailerStrm, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (HasLocalTrailerInDir(series.Path))
                 {
                     continue; // Already has local trailer
                 }
@@ -214,7 +227,7 @@ public class SyncYouTubeTrailersTask : IScheduledTask
                 if (!string.IsNullOrWhiteSpace(videoId))
                 {
                     var baseUrl = SyncYouTubeStrmTask.GetStrmServerBaseUrl(Plugin.Instance?.Configuration ?? new PluginConfiguration());
-                    var strmContent = $"{baseUrl}/api/youtubePlugin/stream/{videoId}/play?isTrailer=true\n";
+                    var strmContent = ProxySecurityHelper.SignStreamUrl($"{baseUrl}/api/youtubePlugin/stream/{videoId}/play?isTrailer=true") + "\n";
                     await File.WriteAllTextAsync(trailerStrm, strmContent, cancellationToken).ConfigureAwait(false);
 
                     var nfoContent = $@"<?xml version=""1.0"" encoding=""utf-8"" standalone=""yes""?>
@@ -258,6 +271,17 @@ public class SyncYouTubeTrailersTask : IScheduledTask
         catch (IOException)
         {
             return false;
+        }
+    }
+
+    // Trailer .strm files are never rewritten: sign the ones written before stream URLs were signed.
+    private static async Task ResignStrmAsync(string path, CancellationToken cancellationToken)
+    {
+        var content = (await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false)).Trim();
+        var signed = ProxySecurityHelper.SignStreamUrl(content);
+        if (!string.Equals(signed, content, StringComparison.Ordinal))
+        {
+            await File.WriteAllTextAsync(path, signed + "\n", cancellationToken).ConfigureAwait(false);
         }
     }
 }

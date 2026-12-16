@@ -461,6 +461,13 @@ All endpoints are hosted by `YouTubePluginController` under `/api/youtubePlugin`
 | `GET /api/youtubePlugin/stream/{videoId}/playlist` | `?u=<base64url>` | Proxies and rewrites child HLS media playlists (`.m3u8`) so every `.ts`/`.m4s` segment routes through the plugin proxy. |
 | `GET /api/youtubePlugin/stream/{videoId}/segment` | `?u=<base64url>` | Proxies raw HLS media segments (`video/MP2T` or `video/mp4`) with `Range` header pass-through. |
 
+**Access control.** Every endpoint requires a Jellyfin session (`X-Emby-Token` / `Authorization` header, or
+`api_key` query parameter). Requests act on the caller's own data: a `userId` naming another user is refused
+unless the caller is an administrator. The `stream/` routes also accept anonymous requests carrying a `sig`
+query parameter, which the plugin adds to every stream URL it writes (`.strm` files, media sources), so
+players and `ffmpeg` can open them without a token. The signing key is kept in the plugin data folder
+(`stream-signing.key`); deleting it invalidates the signed URLs until the next library sync rewrites them.
+
 ---
 
 ## 📂 On-Disk `.strm` Directory Structure

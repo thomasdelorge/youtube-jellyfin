@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Jellyfin.Plugin.YouTube.Api;
 using Jellyfin.Plugin.YouTube.Configuration;
+using Jellyfin.Plugin.YouTube.Helpers;
 using Jellyfin.Plugin.YouTube.Models;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Tasks;
@@ -481,7 +482,7 @@ public class SyncYouTubeStrmTask : IScheduledTask
             activePaths.Add(strmPath);
 
             var serverBaseUrl = GetStrmServerBaseUrl(config);
-            var expectedUrl = $"{serverBaseUrl}/api/youtubePlugin/stream/{t.VideoId}/audio.m4a";
+            var expectedUrl = ProxySecurityHelper.SignStreamUrl($"{serverBaseUrl}/api/youtubePlugin/stream/{t.VideoId}/audio.m4a");
             if (!File.Exists(strmPath) || !string.Equals(await File.ReadAllTextAsync(strmPath, cancellationToken).ConfigureAwait(false), expectedUrl, StringComparison.Ordinal))
             {
                 await File.WriteAllTextAsync(strmPath, expectedUrl, cancellationToken).ConfigureAwait(false);
@@ -556,7 +557,7 @@ public class SyncYouTubeStrmTask : IScheduledTask
             }
 
             var serverBaseUrl = GetStrmServerBaseUrl(config);
-            var expectedUrl = $"{serverBaseUrl}/api/youtubePlugin/stream/{v.VideoId}/play";
+            var expectedUrl = ProxySecurityHelper.SignStreamUrl($"{serverBaseUrl}/api/youtubePlugin/stream/{v.VideoId}/play");
             if (!File.Exists(strmPath) || !string.Equals(await File.ReadAllTextAsync(strmPath, cancellationToken).ConfigureAwait(false), expectedUrl, StringComparison.Ordinal))
             {
                 await File.WriteAllTextAsync(strmPath, expectedUrl, cancellationToken).ConfigureAwait(false);

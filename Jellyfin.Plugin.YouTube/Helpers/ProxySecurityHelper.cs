@@ -69,6 +69,95 @@ public static class ProxySecurityHelper
                CryptographicOperations.FixedTimeEquals(expected, actual);
     }
 
+    private const string StreamPathMarker = "/api/youtubePlugin/stream/";
+
+    // Persisted, unlike SigningKey: .strm files keep their stream URL across restarts.
+    private static readonly Lazy<byte[]> StreamSigningKey = new(LoadOrCreateStreamSigningKey);
+
+    /// <summary>
+    /// Computes the signature that lets a client open <c>stream/{videoId}/…</c> without a Jellyfin token.
+    /// shortcut: the signature never expires, because .strm files are written once; upgrade to expiring
+    /// URLs if .strm content is ever generated per playback.
+    /// </summary>
+    public static string ComputeStreamSignature(string videoId)
+    {
+        var hash = HMACSHA256.HashData(StreamSigningKey.Value, Encoding.UTF8.GetBytes("stream:" + videoId));
+        return Convert.ToBase64String(hash).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    }
+
+    /// <summary>
+    /// Verifies a stream signature for a video ID in constant time.
+    /// </summary>
+    public static bool VerifyStreamSignature(string videoId, string? signature)
+    {
+        if (string.IsNullOrWhiteSpace(videoId) || string.IsNullOrWhiteSpace(signature))
+        {
+            return false;
+        }
+
+        var expected = Encoding.UTF8.GetBytes(ComputeStreamSignature(videoId));
+        var actual = Encoding.UTF8.GetBytes(signature.Trim());
+        return expected.Length == actual.Length &&
+               CryptographicOperations.FixedTimeEquals(expected, actual);
+    }
+
+    /// <summary>
+    /// Adds (or replaces) the <c>sig</c> query parameter of a plugin stream URL. Other URLs are returned unchanged.
+    /// </summary>
+    public static string SignStreamUrl(string url)
+    {
+        var idx = url.IndexOf(StreamPathMarker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0)
+        {
+            return url;
+        }
+
+        var videoId = Uri.UnescapeDataString(url[(idx + StreamPathMarker.Length)..].Split('/', '?')[0]);
+        var unsigned = System.Text.RegularExpressions.Regex.Replace(url, @"[?&]sig=[^&]*", string.Empty);
+        if (unsigned.Contains('&', StringComparison.Ordinal) && !unsigned.Contains('?', StringComparison.Ordinal))
+        {
+            // sig was the first parameter: promote the next one.
+            var amp = unsigned.IndexOf('&', StringComparison.Ordinal);
+            unsigned = unsigned[..amp] + "?" + unsigned[(amp + 1)..];
+        }
+
+        return unsigned + (unsigned.Contains('?', StringComparison.Ordinal) ? "&" : "?") + "sig=" + ComputeStreamSignature(videoId);
+    }
+
+    private static byte[] LoadOrCreateStreamSigningKey()
+    {
+        var dir = Plugin.Instance?.DataFolderPath;
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            return RandomNumberGenerator.GetBytes(32);
+        }
+
+        var path = Path.Combine(dir, "stream-signing.key");
+        try
+        {
+            if (File.Exists(path) && File.ReadAllBytes(path) is { Length: 32 } existing)
+            {
+                return existing;
+            }
+
+            Directory.CreateDirectory(dir);
+            var key = RandomNumberGenerator.GetBytes(32);
+            File.WriteAllBytes(path, key);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+
+            return key;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Signed URLs then stop working after a restart, until the next sync rewrites them.
+            System.Diagnostics.Trace.TraceWarning("YouTube plugin: cannot persist stream signing key at {0}: {1}", path, ex.Message);
+            return RandomNumberGenerator.GetBytes(32);
+        }
+    }
+
     /// <summary>
     /// Checks whether a hostname belongs to the allowlisted YouTube CDN / media domains.
     /// </summary>

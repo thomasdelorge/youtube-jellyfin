@@ -4,6 +4,7 @@ using System.Text;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.YouTube.Api;
 using Jellyfin.Plugin.YouTube.Configuration;
+using Jellyfin.Plugin.YouTube.Helpers;
 using Jellyfin.Plugin.YouTube.Models;
 using Jellyfin.Plugin.YouTube.Providers;
 using MediaBrowser.Model.Dlna;
@@ -227,7 +228,7 @@ public sealed class YouTubeVirtualStore
                 {
                     Id = entry.VirtualId.ToString("N"),
                     Name = $"{info.Title} (YouTube Music HQ)",
-                    Path = $"{internalBaseUrl}/api/youtubePlugin/stream/{entry.VideoId}/audio.m4a",
+                    Path = ProxySecurityHelper.SignStreamUrl($"{internalBaseUrl}/api/youtubePlugin/stream/{entry.VideoId}/audio.m4a"),
                     Protocol = MediaProtocol.Http,
                     Container = "m4a",
                     IsRemote = true,
@@ -288,7 +289,7 @@ public sealed class YouTubeVirtualStore
         {
             foreach (var st in info.SubtitleTracks)
             {
-                var subUrl = $"{internalBaseUrl}/api/youtubePlugin/stream/{entry.VideoId}/subtitles/{Uri.EscapeDataString(st.Language)}.vtt";
+                var subUrl = ProxySecurityHelper.SignStreamUrl($"{internalBaseUrl}/api/youtubePlugin/stream/{entry.VideoId}/subtitles/{Uri.EscapeDataString(st.Language)}.vtt");
                 mediaStreams.Add(new MediaStream
                 {
                     Type = MediaStreamType.Subtitle,
@@ -307,7 +308,7 @@ public sealed class YouTubeVirtualStore
 
         var directUrl = !string.IsNullOrWhiteSpace(info.HlsManifestUrl)
             ? info.HlsManifestUrl
-            : (!string.IsNullOrWhiteSpace(info.DirectStreamUrl) ? info.DirectStreamUrl : $"{internalBaseUrl}/api/youtubePlugin/stream/{entry.VideoId}/master.m3u8");
+            : (!string.IsNullOrWhiteSpace(info.DirectStreamUrl) ? info.DirectStreamUrl : ProxySecurityHelper.SignStreamUrl($"{internalBaseUrl}/api/youtubePlugin/stream/{entry.VideoId}/master.m3u8"));
 
         return new List<MediaSourceInfo>
         {

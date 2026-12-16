@@ -1,4 +1,5 @@
 using Jellyfin.Plugin.YouTube.Configuration;
+using Jellyfin.Plugin.YouTube.Helpers;
 using Jellyfin.Plugin.YouTube.Providers;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
@@ -7,6 +8,7 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.MediaInfo;
 using MediaBrowser.Model.Querying;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.DependencyInjection;
@@ -60,6 +62,13 @@ public class YouTubePlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             if (itemId.HasValue)
             {
                 var item = _libraryManager.GetItemById(itemId.Value);
+                if (item != null && !IsVisibleToCaller(context.HttpContext, item))
+                {
+                    // Jellyfin's own handler enforces library access and parental controls.
+                    await next().ConfigureAwait(false);
+                    return;
+                }
+
                 if (item != null)
                 {
                     var isTrailer = item is Trailer ||
@@ -165,8 +174,8 @@ public class YouTubePlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                                          !string.IsNullOrWhiteSpace(cachedStream?.HlsManifestUrl);
                             var videoEndpoint = hasHls ? "master.m3u8" : "play";
                             var target = isAudio
-                                ? $"{serverUrl}/api/youtubePlugin/stream/{videoId}/audio.m4a"
-                                : $"{serverUrl}/api/youtubePlugin/stream/{videoId}/{videoEndpoint}{trailerParam}";
+                                ? ProxySecurityHelper.SignStreamUrl($"{serverUrl}/api/youtubePlugin/stream/{videoId}/audio.m4a")
+                                : ProxySecurityHelper.SignStreamUrl($"{serverUrl}/api/youtubePlugin/stream/{videoId}/{videoEndpoint}{trailerParam}");
 
                             context.Result = new RedirectResult(target);
                             return;
@@ -277,6 +286,23 @@ public class YouTubePlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
         }
 
         await next().ConfigureAwait(false);
+    }
+
+    private static bool IsVisibleToCaller(HttpContext httpContext, BaseItem item)
+    {
+        var userManager = httpContext.RequestServices.GetService<IUserManager>();
+        if (userManager == null || !ControllerAuthHelper.TryGetCaller(httpContext.User, userManager, out var caller) || caller == null)
+        {
+            return false;
+        }
+
+        if (caller.UserId == Guid.Empty)
+        {
+            return caller.IsAdmin; // API key
+        }
+
+        var user = userManager.GetUserById(caller.UserId);
+        return user != null && item.IsVisible(user);
     }
 
     private static string RewritePluginUrlHost(string url, string serverUrl)

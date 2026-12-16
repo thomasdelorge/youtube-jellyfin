@@ -1,6 +1,7 @@
 using Jellyfin.Plugin.YouTube.Api;
 using Jellyfin.Plugin.YouTube.Configuration;
 using Jellyfin.Plugin.YouTube.Data;
+using Jellyfin.Plugin.YouTube.Helpers;
 using Jellyfin.Plugin.YouTube.Models;
 using Jellyfin.Plugin.YouTube.Providers;
 using Jellyfin.Plugin.YouTube.Services;
@@ -618,7 +619,7 @@ public class YouTubeChannel : IChannel, ISupportsLatestMedia, IRequiresMediaInfo
                 {
                     Id = videoId,
                     Name = $"{streamInfo.Title} (YouTube Music HQ Audio)",
-                    Path = $"{internalServerUrl}/api/youtubePlugin/stream/{videoId}/audio.m4a",
+                    Path = ProxySecurityHelper.SignStreamUrl($"{internalServerUrl}/api/youtubePlugin/stream/{videoId}/audio.m4a"),
                     Protocol = MediaProtocol.Http,
                     Container = "m4a",
                     IsRemote = true,
@@ -716,7 +717,7 @@ public class YouTubeChannel : IChannel, ISupportsLatestMedia, IRequiresMediaInfo
 
         foreach (var st in subTracks)
         {
-            var subUrl = $"{internalServerUrl}/api/youtubePlugin/stream/{videoId}/subtitles/{Uri.EscapeDataString(st.Lang)}.vtt";
+            var subUrl = ProxySecurityHelper.SignStreamUrl($"{internalServerUrl}/api/youtubePlugin/stream/{videoId}/subtitles/{Uri.EscapeDataString(st.Lang)}.vtt");
             mediaStreams.Add(new MediaStream
             {
                 Type = MediaStreamType.Subtitle,
@@ -734,7 +735,7 @@ public class YouTubeChannel : IChannel, ISupportsLatestMedia, IRequiresMediaInfo
 
         var directPlayUrl = !string.IsNullOrWhiteSpace(streamInfo.HlsManifestUrl)
             ? streamInfo.HlsManifestUrl
-            : (!string.IsNullOrWhiteSpace(streamInfo.DirectStreamUrl) ? streamInfo.DirectStreamUrl : $"{internalServerUrl}/api/youtubePlugin/stream/{videoId}/play");
+            : (!string.IsNullOrWhiteSpace(streamInfo.DirectStreamUrl) ? streamInfo.DirectStreamUrl : ProxySecurityHelper.SignStreamUrl($"{internalServerUrl}/api/youtubePlugin/stream/{videoId}/play"));
 
         var source = new MediaSourceInfo
         {
